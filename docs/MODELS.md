@@ -27,6 +27,10 @@ purpose. [TODO.md](TODO.md#where-it-differs-on-purpose) says more.
 | soketlabs/EKA-1 | 96 of 45,842 | Users can write control tokens such as `<summary>` there |
 | internlm/internlm3-8b-instruct | 2 of 47,522 | `escape` cuts the word `</s>` in another place than `encode` |
 
+These texts had only a few control tokens in them. With others, such as `<｜User｜>` in the
+middle of a text, more models differ for the same reason: DeepSeek-R1 does not mark that
+token as special, so users can write it with `tokenizers`, but not here.
+
 ## All
 
 | Publisher | Models |

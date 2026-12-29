@@ -31,9 +31,11 @@ pub(crate) struct Parts {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SpecialTokens {
-    /// The token for the beginning, if the model has one. Chat templates write it
-    /// themselves. Before plain text, it has to be added by hand.
+    /// The token for the beginning, if the model has one.
     pub bos: Option<u32>,
+    /// What the model needs before plain text. For most models this is `bos` or nothing.
+    /// Chat templates write it themselves.
+    pub prefix: Vec<u32>,
     /// All tokens that end an answer. Many models have more than one.
     pub eos: Vec<u32>,
 }

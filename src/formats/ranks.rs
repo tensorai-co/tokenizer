@@ -54,6 +54,7 @@ pub(super) fn draft(
         },
         model: Model::Bpe(Box::new(Bpe::new(vocab, alphabet, joins, true))),
         decoder,
+        prefix: None,
     })
 }
 

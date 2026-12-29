@@ -134,6 +134,56 @@ fn all_end_tokens_are_found() {
 }
 
 #[test]
+fn plain_text_can_need_a_beginning() {
+    let mut file = tokenizer_json();
+    let end = json!({"SpecialToken": {"id": "<|im_end|>", "type_id": 0}});
+    let text = json!({"Sequence": {"id": "A", "type_id": 0}});
+    let prefix = |file: &Value, config: Value| {
+        let (file, config) = (file.to_string(), config.to_string());
+        let files = [
+            ("tokenizer.json", file.as_bytes()),
+            ("tokenizer_config.json", config.as_bytes()),
+        ];
+        open(&files).unwrap().special_tokens().prefix.clone()
+    };
+    file["post_processor"] = Value::Null;
+    let id = open(&[("tokenizer.json", file.to_string().as_bytes())]).unwrap();
+    let id = id.token_to_id("<|im_end|>").unwrap();
+    assert!(prefix(&file, json!({"bos_token": "<|im_end|>"})).is_empty());
+    let config = json!({"bos_token": "<|im_end|>", "add_bos_token": true});
+    assert_eq!(prefix(&file, config), [id]);
+
+    file["post_processor"] = json!({"type": "Sequence", "processors": [
+        {"type": "ByteLevel"},
+        {"type": "TemplateProcessing", "single": [end, end, text, end],
+            "special_tokens": {"<|im_end|>": {"ids": [id]}}},
+    ]});
+    // The file counts more than a `false` next to it.
+    assert_eq!(prefix(&file, json!({"add_bos_token": false})), [id, id]);
+}
+
+#[test]
+fn tokens_can_be_only_in_the_settings() {
+    let mut file = tokenizer_json();
+    let count = file["added_tokens"].as_array().unwrap().len();
+    let last = file["added_tokens"].as_array_mut().unwrap().pop().unwrap();
+    let id = last["id"].as_u64().unwrap().to_string();
+    let config = json!({"added_tokens_decoder": {id: last}}).to_string();
+    let changed = file.to_string();
+    let files = [
+        ("tokenizer.json", changed.as_bytes()),
+        ("tokenizer_config.json", config.as_bytes()),
+    ];
+    let content = last["content"].as_str().unwrap();
+    let whole = tokenizer_json().to_string();
+    let whole = open(&[("tokenizer.json", whole.as_bytes())]).unwrap();
+    assert!(count > 0);
+    let changed = open(&files).unwrap();
+    assert_eq!(changed.token_to_id(content), whole.token_to_id(content));
+    assert_eq!(changed.vocab_size(), whole.vocab_size());
+}
+
+#[test]
 fn added_tokens_get_the_same_numbers_as_in_hugging_face() {
     // The number in the file does not count, and a token can be there twice.
     let mut file = tokenizer_json();

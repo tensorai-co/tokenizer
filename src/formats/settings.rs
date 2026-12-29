@@ -89,7 +89,12 @@ impl Settings {
         })
     }
 
-    pub fn special_tokens(&self, id: impl Fn(&str) -> Option<u32>) -> SpecialTokens {
+    /// `prefix` is what the tokenizer's own file wants before plain text, if it can say so.
+    pub fn special_tokens(
+        &self,
+        id: impl Fn(&str) -> Option<u32>,
+        prefix: Option<Vec<u32>>,
+    ) -> SpecialTokens {
         let named = |name: &str| {
             let token = &self.config[name];
             id(token.as_str().or_else(|| token["content"].as_str())?)
@@ -127,7 +132,15 @@ impl Settings {
                 true
             }
         });
-        SpecialTokens { bos, eos }
+        let prefix = match (self.config["add_bos_token"].as_bool(), prefix) {
+            (Some(true), _) if bos.is_some() => bos.into_iter().collect(),
+            // If the files disagree, the tokenizer's own file counts, as in Transformers.
+            (_, Some(prefix)) => prefix,
+            (Some(false), None) => Vec::new(),
+            // Files without a place for it: Llama and Mistral always start with `<s>`.
+            (_, None) => bos.filter(|_| bos == id("<s>")).into_iter().collect(),
+        };
+        SpecialTokens { bos, prefix, eos }
     }
 }
 

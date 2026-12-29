@@ -145,6 +145,7 @@ pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> 
         pre_tokenizer: PreTokenizer::default(),
         model: Model::Bpe(Box::new(Bpe::new(vocab, alphabet, joins, false))),
         decoder,
+        prefix: None,
     })
 }
 

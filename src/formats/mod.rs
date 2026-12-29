@@ -50,6 +50,8 @@ struct Draft {
     pre_tokenizer: PreTokenizer,
     model: Model,
     decoder: Decoder,
+    /// What the file wants before plain text, if it says so
+    prefix: Option<Vec<u32>>,
 }
 
 pub(crate) fn open(path: &Path) -> Result<Parts> {
@@ -88,7 +90,7 @@ impl Draft {
             let id = added_tokens.id(token);
             id.or_else(|| self.decoder.id(token.as_bytes()))
         };
-        let special: SpecialTokens = settings.special_tokens(id);
+        let special: SpecialTokens = settings.special_tokens(id, self.prefix);
         Ok(Parts {
             special,
             added_tokens,

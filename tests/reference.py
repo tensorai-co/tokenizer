@@ -18,7 +18,7 @@ from pathlib import Path
 
 import sentencepiece
 import tiktoken
-from tokenizers import Regex, Tokenizer, decoders, models, normalizers
+from tokenizers import AddedToken, Regex, Tokenizer, decoders, models, normalizers
 from tokenizers import pre_tokenizers as cuts
 from tokenizers import trainers
 
@@ -357,7 +357,8 @@ def byte_chars():
 def texts(out, files):
     result = []
     for file in files:
-        lines = re.findall(r"[^\n]*\n|[^\n]+$", Path(file).read_text(newline=""))
+        with open(file, encoding="utf-8", newline="") as text:
+            lines = re.findall(r"[^\n]*\n|[^\n]+$", text.read())
         # Also longer pieces, because some patterns look at several lines
         result += lines + ["".join(lines[start : start + 50]) for start in range(0, len(lines), 50)]
     Path(out).write_text(json.dumps(result + TEXTS))
@@ -393,6 +394,15 @@ def real(folder, texts, out):
         path = folder / "tokenizer.json"
         added = [token["content"] for token in json.loads(path.read_text())["added_tokens"]]
         tokenizer = Tokenizer.from_file(str(path))
+        # Like Transformers, add the tokens that are only in `tokenizer_config.json`.
+        config = folder / "tokenizer_config.json"
+        config = json.loads(config.read_text()) if config.exists() else {}
+        others = config.get("added_tokens_decoder") or {}
+        for _, token in sorted(others.items(), key=lambda item: int(item[0])):
+            if token["content"] not in added:
+                new = AddedToken(token["content"], special=token["special"], normalized=False)
+                tokenizer.add_tokens([new])
+                added.append(token["content"])
         tokenizer.no_truncation()
         tokenizer.no_padding()
         encode = lambda texts: [e.ids for e in tokenizer.encode_batch(texts, add_special_tokens=False)]

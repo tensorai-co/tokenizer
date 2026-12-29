@@ -104,7 +104,7 @@ The model still sees everything that the user wrote, but as ordinary text.
 
 `special_tokens()` has the token for the beginning of a text and all tokens that end an
 answer. `encode` never adds one. Chat templates already contain them. For plain text,
-add `bos` yourself if the model needs it.
+add its `prefix` yourself. It has what the model needs there, which is often nothing.
 
 ### More
 

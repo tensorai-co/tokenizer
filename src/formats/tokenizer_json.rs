@@ -1,6 +1,10 @@
 //! `tokenizer.json` from Hugging Face. It describes all steps.
 
-use std::{borrow::Cow, collections::HashMap, fmt};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    fmt,
+};
 
 use serde::{
     Deserialize, Deserializer,
@@ -8,7 +12,10 @@ use serde::{
 };
 use serde_json::Value;
 
-use super::{Draft, Problem, byte_chars, check_id, settings::Settings};
+use super::{
+    Draft, Problem, byte_chars, check_id,
+    settings::{ConfigToken, Settings},
+};
 use crate::{
     added_tokens::AddedToken,
     decoder::Decoder,
@@ -25,6 +32,8 @@ struct File<'a> {
     normalizer: Value,
     #[serde(default)]
     pre_tokenizer: Value,
+    #[serde(default)]
+    post_processor: Value,
     #[serde(default)]
     decoder: Value,
     #[serde(borrow)]
@@ -94,11 +103,19 @@ enum Style {
 }
 
 pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> {
-    let file: File = serde_json::from_slice(bytes)?;
+    let mut file: File = serde_json::from_slice(bytes)?;
+    // A few models have some of their tokens only in `tokenizer_config.json`.
+    let known: HashSet<&str> = file.added_tokens.iter().map(|a| &*a.content.0).collect();
+    let mut others: Vec<_> = settings
+        .tokens()
+        .filter(|token| !known.contains(token.content))
+        .collect();
+    others.sort_by_key(|token| token.id);
+    file.added_tokens.extend(others.iter().map(Added::new));
     let normalizer = normalizer(&file.normalizer)?;
     let (pre_tokenizer, style) = pre_tokenizer(&file.pre_tokenizer)?;
     let strip_start = decoder(&file.decoder, style)?;
-    draft(
+    let draft = draft(
         file.added_tokens,
         normalizer,
         pre_tokenizer,
@@ -106,7 +123,24 @@ pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> 
         strip_start,
         file.model,
         settings,
-    )
+    )?;
+    Ok(Draft {
+        prefix: Some(prefix(&file.post_processor)),
+        ..draft
+    })
+}
+
+impl<'a> Added<'a> {
+    fn new(token: &ConfigToken<'a>) -> Self {
+        Self {
+            content: Text(token.content.into()),
+            single_word: false,
+            lstrip: false,
+            rstrip: false,
+            normalized: false,
+            special: token.special,
+        }
+    }
 }
 
 /// The older pair of files, `vocab.json` and `merges.txt`, has the same content.
@@ -119,14 +153,7 @@ pub(super) fn from_pairs(
 ) -> Result<Draft, Problem> {
     let mut tokens: Vec<_> = settings.tokens().collect();
     tokens.sort_by_key(|token| token.id);
-    let added = tokens.into_iter().map(|token| Added {
-        content: Text(token.content.into()),
-        single_word: false,
-        lstrip: false,
-        rstrip: false,
-        normalized: false,
-        special: token.special,
-    });
+    let added = tokens.iter().map(Added::new);
     let cut = Cut {
         at: regex(pattern)?,
         invert: false,
@@ -259,6 +286,7 @@ fn draft(
         pre_tokenizer,
         model,
         decoder,
+        prefix: None,
     })
 }
 
@@ -566,6 +594,21 @@ fn behavior(step: &Value) -> Result<Behavior, Problem> {
         Some("Contiguous") => Behavior::Contiguous,
         _ => return Err(unsupported("pre-tokenizer", step)),
     })
+}
+
+/// The special tokens that the file wants before a text
+fn prefix(value: &Value) -> Vec<u32> {
+    let mut prefix = Vec::new();
+    for step in steps(value, "processors") {
+        // `BertProcessing` and others are not used by language models.
+        let pieces = step["single"].as_array().into_iter().flatten();
+        for piece in pieces.map_while(|piece| piece["SpecialToken"]["id"].as_str()) {
+            let ids = step["special_tokens"][piece]["ids"].as_array();
+            let ids = ids.into_iter().flatten().filter_map(Value::as_u64);
+            prefix.extend(ids.filter_map(|id| u32::try_from(id).ok()));
+        }
+    }
+    prefix
 }
 
 /// Checks the decoder. `true` if the first space of a text is not part of it.
