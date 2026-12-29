@@ -1,0 +1,154 @@
+//! Unigram: every token has a score, and the best way to cut a text has the highest sum.
+
+use super::{Vocab, bpe::byte_ids};
+
+/// How much worse than the worst token an unknown character is
+const PENALTY: f64 = 10.0;
+
+pub(crate) struct Unigram {
+    /// Sorted by bytes, so that all tokens with the same beginning are neighbors
+    tokens: Vec<Token>,
+    bytes: Vec<u8>,
+    unknown: Option<u32>,
+    unknown_score: f64,
+    /// The token of each byte, for unknown characters
+    byte_tokens: Option<Box<[u32; 256]>>,
+}
+
+struct Token {
+    start: usize,
+    end: usize,
+    id: u32,
+    score: f64,
+}
+
+/// The best way to get to a place in the text
+#[derive(Clone, Copy)]
+struct Best {
+    score: f64,
+    start: usize,
+    /// `None` for an unknown character
+    id: Option<u32>,
+}
+
+impl Unigram {
+    pub fn new(
+        vocab: &Vocab,
+        scores: &[f64],
+        unknown: Option<u32>,
+        byte_tokens: Option<Box<[u32; 256]>>,
+    ) -> Self {
+        let mut entries: Vec<_> = vocab.entries().collect();
+        entries.sort_unstable_by_key(|entry| vocab.token(*entry));
+        let mut bytes = Vec::new();
+        let tokens = entries.into_iter().map(|entry| {
+            let start = bytes.len();
+            bytes.extend_from_slice(vocab.token(entry));
+            let id = vocab.id(entry);
+            Token {
+                start,
+                end: bytes.len(),
+                id,
+                score: scores[id as usize],
+            }
+        });
+        let tokens = tokens.collect();
+        let lowest = scores.iter().copied().fold(f64::INFINITY, f64::min);
+        Self {
+            tokens,
+            bytes,
+            unknown,
+            unknown_score: lowest - PENALTY,
+            byte_tokens,
+        }
+    }
+
+    pub fn encode(&self, text: &[u8], tokens: &mut Vec<u32>) {
+        let mut best: Vec<Option<Best>> = vec![None; text.len() + 1];
+        best[0] = Some(Best {
+            score: 0.0,
+            start: 0,
+            id: None,
+        });
+        let mut start = 0;
+        while start < text.len() {
+            let char = 1 + text[start + 1..]
+                .iter()
+                .take_while(|byte| **byte & 0xC0 == 0x80)
+                .count();
+            let score = best[start].map_or(0.0, |best| best.score);
+            let mut offer = |end: usize, new: Best| {
+                if best[end].is_none_or(|old| new.score > old.score) {
+                    best[end] = Some(new);
+                }
+            };
+            let mut has_char = false;
+            self.beginnings(&text[start..], |token| {
+                let len = token.end - token.start;
+                has_char |= len == char;
+                offer(
+                    start + len,
+                    Best {
+                        score: score + token.score,
+                        start,
+                        id: Some(token.id),
+                    },
+                );
+            });
+            if !has_char {
+                offer(
+                    start + char,
+                    Best {
+                        score: score + self.unknown_score,
+                        start,
+                        id: None,
+                    },
+                );
+            }
+            start += char;
+        }
+
+        // Backwards from the end
+        let mut path = Vec::new();
+        let mut end = text.len();
+        while end > 0 {
+            let Some(step) = best[end] else { break };
+            path.push((step.start..end, step.id));
+            end = step.start;
+        }
+        let mut path = path.into_iter().rev().peekable();
+        while let Some((mut range, id)) = path.next() {
+            if let Some(id) = id {
+                tokens.push(id);
+                continue;
+            }
+            while let Some((next, _)) = path.next_if(|(_, id)| id.is_none()) {
+                range.end = next.end;
+            }
+            match self
+                .byte_tokens
+                .as_ref()
+                .and_then(|ids| byte_ids(ids, &text[range]))
+            {
+                Some(ids) => tokens.extend(ids),
+                None => tokens.extend(self.unknown),
+            }
+        }
+    }
+
+    /// All tokens that the text begins with, shortest first
+    fn beginnings<'a>(&'a self, text: &[u8], mut each: impl FnMut(&'a Token)) {
+        let mut tokens = &self.tokens[..];
+        for (at, byte) in text.iter().enumerate() {
+            let next = |token: &Token| self.bytes[token.start..token.end].get(at).copied();
+            let start = tokens.partition_point(|token| next(token) < Some(*byte));
+            let count = tokens[start..].partition_point(|token| next(token) == Some(*byte));
+            tokens = &tokens[start..start + count];
+            match tokens.first() {
+                None => return,
+                Some(token) if token.end - token.start == at + 1 => each(token),
+                Some(_) => (),
+            }
+        }
+    }
+}

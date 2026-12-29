@@ -1,0 +1,38 @@
+[package]
+name = "tensorai-tokenizer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "Turn text into the tokens of a language model, and back"
+repository = "https://github.com/tensorai-co/tokenizer"
+keywords = ["tokenizer", "bpe", "tokens", "llm", "nlp"]
+categories = ["text-processing", "encoding", "science"]
+exclude = ["/.github", "/fuzz"]
+
+[lib]
+name = "tokenizer"
+
+[dependencies]
+aho-corasick = "1"
+base64 = "0.22"
+fancy-regex = "0.19"
+hashbrown = "0.17"
+memchr = "2"
+regex-automata = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1.25"
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+proptest = "1"
+tempfile = "3"
+
+[[bench]]
+name = "encode"
+harness = false
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"

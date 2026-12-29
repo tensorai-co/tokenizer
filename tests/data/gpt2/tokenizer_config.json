@@ -1,0 +1,1 @@
+{"chat_template":"{{ '<|im_start|>' + message.role }}{{ '<|im_end|>' }}<think>"}
