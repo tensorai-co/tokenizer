@@ -240,3 +240,20 @@ fn words_of_the_template_are_not_control_tokens() {
         assert!(tokenizer.encode(word).unwrap().contains(&id), "{word}");
     }
 }
+
+#[test]
+fn a_normalizer_can_replace_a_pattern() {
+    let mut file = tokenizer_json();
+    let encode = |file: &Value, text| {
+        let bytes = serde_json::to_vec(file).unwrap();
+        let tokenizer = open(&[("tokenizer.json", &bytes)]).unwrap();
+        tokenizer.encode(text).unwrap()
+    };
+    let expected = encode(&file, "a-b-c");
+    file["normalizer"] = json!({"type": "Sequence", "normalizers": [
+        {"type": "Replace", "pattern": {"Regex": r"\s+"}, "content": "-"},
+        {"type": "Replace", "pattern": {"String": "!"}, "content": ""},
+    ]});
+    assert_eq!(encode(&file, "a \n b! c"), expected);
+    assert_eq!(encode(&file, "a-b-c"), expected);
+}

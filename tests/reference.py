@@ -250,6 +250,7 @@ def tiny():
     ranks()
     pair_of_files()
     sentences()
+    lines()
 
 
 def ranks():
@@ -348,6 +349,92 @@ def sentences():
         write(name, {"tokenizer.model": model}, result)
 
 
+class Lines:
+    """`tokenizer.jsonl` of PLaMo. Written after their code, which finds the same with a table."""
+
+    def __init__(self, lines, config):
+        self.texts, self.scores, self.bytes, self.control = [], {}, [0] * 256, {}
+        for id, (text, score, kind, *_) in enumerate(lines):
+            self.texts.append(text.encode())
+            if kind == "BYTE":
+                self.texts[-1] = bytes([int(text[3:5], 16)])
+                self.bytes[self.texts[-1][0]] = id
+            elif kind == "NORMAL":
+                self.scores[text] = round(score * 1e4), id
+            else:
+                self.control[text] = id
+        self.longest = max(map(len, self.scores))
+        chars = config.get("break_around_repeated_chars_threshold")
+        spaces = config.get("break_around_consecutive_spaces_threshold")
+        runs = [rf"(.)\2{{{chars - 1},}}"] if chars else []
+        runs += [f" {{{spaces},}}"] if spaces else []
+        self.runs = re.compile(f"({'|'.join(runs)})") if runs else None
+
+    def encode(self, text, control=False):
+        """Text that looks like a control token is one if `control` is set."""
+        ids = []
+        names = "|".join(map(re.escape, self.control)) if control else "(?!)"
+        for part in re.split(f"({names})", text):
+            if control and part in self.control:
+                ids.append(self.control[part])
+                continue
+            # Newer versions also cut around everything that looks like a control token.
+            for part in re.split(r"(<\|plamo:[^|\s]{,64}\|>)", part) if self.runs else [part]:
+                start = 0
+                for run in self.runs.finditer(part) if self.runs else ():
+                    ids += self.piece(part[start : run.start()]) + self.piece(run[0])
+                    start = run.end()
+                ids += self.piece(part[start:])
+        return ids
+
+    def piece(self, text):
+        best = [(0, 0, None)] * (len(text) + 1)
+        for start in reversed(range(len(text))):
+            ways = [(best[start + 1][0] - 10**7, 1, None)]
+            for length in range(1, min(self.longest, len(text) - start) + 1):
+                if found := self.scores.get(text[start : start + length]):
+                    ways.append((best[start + length][0] + found[0], length, found[1]))
+            best[start] = max(ways, key=lambda way: (way[0], way[1], way[2] is not None))
+        ids, start = [], 0
+        while start < len(text):
+            _, length, id = best[start]
+            ids += [self.bytes[byte] for byte in text[start].encode()] if id is None else [id]
+            start += length
+        return ids
+
+    def decode(self, ids):
+        hidden = set(self.control.values())
+        return b"".join(self.texts[id] for id in ids if id not in hidden).decode("utf-8", "replace")
+
+
+def lines():
+    """`tokenizer.jsonl` from Preferred Networks, with and without cuts around long runs"""
+    tokenizer = Tokenizer(models.Unigram())
+    trainer = trainers.UnigramTrainer(vocab_size=400, show_progress=False)
+    tokenizer.train_from_iterator(LEARN.splitlines(True), trainer)
+    learned = json.loads(tokenizer.to_str())["model"]["vocab"]
+    vocab = [[f"<|plamo:{name}|>", 0.0, "CONTROL"] for name in ("unk", "bos", "eos", "pad")]
+    vocab[0][2] = "UNKNOWN"
+    vocab += [[f"<0x{byte:02X}>", 0.0, "BYTE"] for byte in range(256)]
+    vocab += [[text, round(score, 4), "NORMAL"] for text, score in learned]
+    vocab += [["  ", -9.0, "NORMAL"], ["    ", -9.0, "NORMAL"], ["xx", -8.0, "NORMAL"], ["x" * 16, -9.0, "NORMAL"]]
+    file = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in vocab)
+    names = ["<|plamo:bos|>", "<|plamo:eos|>"]
+    config = {"bos_token": names[0], "eos_token": names[1], "tokenizer_class": "Plamo2Tokenizer"}
+    newer = {
+        **config,
+        "tokenizer_class": "Plamo3Tokenizer",
+        "break_around_consecutive_spaces_threshold": 2,
+        "break_around_repeated_chars_threshold": 4,
+    }
+    for name, config in {"plamo2": config, "plamo3": newer}.items():
+        reference = Lines(vocab, config)
+        result = expected(lambda text: reference.encode(text, True), names)
+        ids = [ids for _, ids in result["texts"] + result["prompts"]]
+        result["decoded"] = [[tokens, reference.decode(tokens)] for tokens in ids]
+        write(name, {"tokenizer.jsonl": file, "tokenizer_config.json": config}, result)
+
+
 def byte_chars():
     visible = [*range(0x21, 0x7F), *range(0xA1, 0xAD), *range(0xAE, 0x100)]
     hidden = [byte for byte in range(256) if byte not in visible]
@@ -369,6 +456,10 @@ def other(folder):
     if (folder / "tokenizer.model").exists():
         processor = sentencepiece.SentencePieceProcessor(str(folder / "tokenizer.model"))
         return processor.encode, processor.decode
+    if (folder / "tokenizer.jsonl").exists():
+        vocab = [json.loads(line) for line in (folder / "tokenizer.jsonl").open()]
+        reference = Lines(vocab, json.loads((folder / "tokenizer_config.json").read_text()))
+        return reference.encode, reference.decode
     if (folder / "vocab.json").exists():
         tokenizer = Tokenizer(models.BPE.from_file(str(folder / "vocab.json"), str(folder / "merges.txt")))
         tokenizer.pre_tokenizer = cuts.ByteLevel(add_prefix_space=False)

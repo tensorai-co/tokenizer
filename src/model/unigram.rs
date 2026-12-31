@@ -13,6 +13,8 @@ pub(crate) struct Unigram {
     unknown_score: f64,
     /// The token of each byte, for unknown characters
     byte_tokens: Option<Box<[u32; 256]>>,
+    /// See [`backwards`](Self::backwards)
+    backwards: bool,
 }
 
 struct Token {
@@ -60,10 +62,23 @@ impl Unigram {
             unknown,
             unknown_score: lowest - PENALTY,
             byte_tokens,
+            backwards: false,
         }
     }
 
+    /// Goes through a text from its end to its beginning. This only matters if two ways to cut
+    /// it have the same score: then the longest token wins at each place. Every character can
+    /// also be an unknown one, with this score.
+    pub fn backwards(mut self, unknown_score: f64) -> Self {
+        self.backwards = true;
+        self.unknown_score = unknown_score;
+        self
+    }
+
     pub fn encode(&self, text: &[u8], tokens: &mut Vec<u32>) {
+        if self.backwards {
+            return self.encode_backwards(text, tokens);
+        }
         let mut best: Vec<Option<Best>> = vec![None; text.len() + 1];
         best[0] = Some(Best {
             score: 0.0,
@@ -133,6 +148,40 @@ impl Unigram {
                 Some(ids) => tokens.extend(ids),
                 None => tokens.extend(self.unknown),
             }
+        }
+    }
+
+    fn encode_backwards(&self, text: &[u8], tokens: &mut Vec<u32>) {
+        // The best way from each place to the end: its score, and the first token on it
+        let mut best = vec![(0.0, 0, None); text.len() + 1];
+        let mut end = text.len();
+        for start in (0..text.len()).rev() {
+            if text[start] & 0xC0 == 0x80 {
+                continue; // inside of a character
+            }
+            let score = |len: usize, own: f64| best[start + len].0 + own;
+            let char = end - start;
+            let mut first = (score(char, self.unknown_score), char, None);
+            self.beginnings(&text[start..], |token| {
+                let len = token.end - token.start;
+                let score = score(len, token.score);
+                if score >= first.0 {
+                    first = (score, len, Some(token.id));
+                }
+            });
+            best[start] = first;
+            end = start;
+        }
+        let mut start = 0;
+        while start < text.len() {
+            let (_, len, id) = best[start];
+            let char = &text[start..start + len];
+            match (id, &self.byte_tokens) {
+                (Some(id), _) => tokens.push(id),
+                (None, Some(ids)) => tokens.extend(byte_ids(ids, char).into_iter().flatten()),
+                (None, None) => tokens.extend(self.unknown),
+            }
+            start += len;
         }
     }
 

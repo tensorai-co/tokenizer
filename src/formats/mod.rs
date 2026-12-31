@@ -1,6 +1,7 @@
 //! Reads the files of a model. Each format gives the same steps in the end.
 
 pub(crate) mod byte_chars;
+mod plamo;
 mod ranks;
 mod sentencepiece;
 mod settings;
@@ -26,11 +27,12 @@ use crate::{
 use settings::Settings;
 
 /// The files that this library can read. If a folder has several, the first one counts.
-pub(crate) const NAMES: [&str; 5] = [
+pub(crate) const NAMES: [&str; 6] = [
     "tokenizer.json",
     "tekken.json",
     "tiktoken.model",
     "tokenizer.model",
+    "tokenizer.jsonl",
     "vocab.json",
 ];
 
@@ -74,6 +76,7 @@ pub(crate) fn open(path: &Path) -> Result<Parts> {
         "tekken.json" => tekken::read(&bytes, &settings),
         "vocab.json" => vocab_json::read(&bytes, &read(&folder.join("merges.txt"))?, &settings),
         "tiktoken.model" => tiktoken::read(&bytes, &settings),
+        _ if name.ends_with(".jsonl") => plamo::read(&bytes, &settings),
         _ if name.ends_with(".json") => tokenizer_json::read(&bytes, &settings),
         _ if name.ends_with(".model") => sentencepiece::read(&bytes, &settings),
         _ => return Err(Error::Missing(file)),

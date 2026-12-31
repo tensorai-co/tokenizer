@@ -1,22 +1,27 @@
 # Models
 
-160 tokenizers of published models were compared with the libraries that their formats come
+163 tokenizers of published models were compared with the libraries that their formats come
 from, in December 2026. Models that share the same file are only there once.
 
 | File | Tokenizers | Compared with |
 |---|---|---|
-| `tokenizer.json` | 145 | `tokenizers` 0.23.2 |
+| `tokenizer.json` | 146 | `tokenizers` 0.23.2 |
 | `tokenizer.model` | 7 | `sentencepiece` 0.2.3 |
 | `tiktoken.model` | 5 | `tiktoken` 0.14.0 |
 | `tekken.json` | 2 | `tiktoken` 0.14.0 |
 | `vocab.json` and `merges.txt` | 1 | `tokenizers` 0.23.2 |
+| `tokenizer.jsonl` | 2 | its rules in Python, see below |
 
 For each one, about 45,000 texts in many languages, code, and random characters went
 through `encode` and `escape`. For `tokenizer.json`, up to 600 prompts with control
 tokens were also compared. Every ninth result was decoded again, at once and token by
 token. The table counts all of these.
 
-**155 of 160 gave the same tokens and the same text for everything.** The others differ on
+PLaMo and Apertus 1.5 had fewer texts, about 10,000 checks each. The library for PLaMo's files is
+the code next to its models, so its rules were written down again in
+[`reference.py`](../tests/reference.py), and compared with those.
+
+**158 of 163 gave the same tokens and the same text for everything.** The others differ on
 purpose. [TODO.md](TODO.md#where-it-differs-on-purpose) says more.
 
 | Model | Different | Why |
@@ -78,7 +83,7 @@ token as special, so users can write it with `tokenizers`, but not here.
 | skt | A.X-3.1-Light, A.X-K1, kogpt2-base-v2 |
 | soketlabs | EKA-1, bhasha-7b-8k-hi, gemma-3-dhvani, pragna-1b, sarthi-agri-v1 |
 | stepfun-ai | Step-3.5-Flash, Step-Audio-2-mini, step3 |
-| swiss-ai | Apertus-8B-Instruct-2509 |
+| swiss-ai | Apertus-8B-Instruct-2509, Apertus-v1.5-8B |
 | Tele-AI | telechat-7B |
 | tencent | Hunyuan-A13B-Instruct, Hy-MT2-1.8B, Hy3-preview, Hy4-flash |
 | tiiuae | Falcon-H1-Tiny-90M-Instruct, Falcon-Perception, Falcon3-1B-Instruct, falcon-7b, falcon-mamba-tiny-dev |

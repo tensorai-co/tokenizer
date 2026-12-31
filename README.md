@@ -125,6 +125,7 @@ first one in this table is used.
 | `tekken.json` | Mistral | Mistral |
 | `tiktoken.model` | OpenAI's `tiktoken` | Kimi, Moonlight |
 | `tokenizer.model` | SentencePiece | models of the first Llama's time, and some new ones |
+| `tokenizer.jsonl` | Preferred Networks | PLaMo |
 | `vocab.json` and `merges.txt` | GPT-2 | older models |
 
 It also reads the settings next to them: `tokenizer_config.json`,

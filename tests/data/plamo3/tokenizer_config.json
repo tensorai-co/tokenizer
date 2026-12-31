@@ -1,0 +1,1 @@
+{"bos_token":"<|plamo:bos|>","eos_token":"<|plamo:eos|>","tokenizer_class":"Plamo3Tokenizer","break_around_consecutive_spaces_threshold":2,"break_around_repeated_chars_threshold":4}

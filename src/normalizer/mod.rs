@@ -4,6 +4,7 @@ mod newer;
 
 use std::borrow::Cow;
 
+use regex_automata::meta::Regex;
 use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick, is_nfkc_quick};
 
 #[derive(Default)]
@@ -16,6 +17,11 @@ pub(crate) enum Change {
     Nfkc,
     Replace {
         from: String,
+        to: String,
+    },
+    /// The same for everything that a pattern finds
+    ReplaceEach {
+        from: Regex,
         to: String,
     },
     /// Something at the beginning, unless there is no text
@@ -57,6 +63,16 @@ impl Change {
                 (!done).then(|| each_part(text, |part, result| result.extend(part.nfkc())))
             }
             Self::Replace { from, to } => text.contains(from).then(|| text.replace(from, to)),
+            Self::ReplaceEach { from, to } => {
+                let mut result = String::new();
+                let mut done = 0;
+                for found in from.find_iter(text) {
+                    result.push_str(&text[done..found.start()]);
+                    result.push_str(to);
+                    done = found.end();
+                }
+                (done > 0).then(|| result + &text[done..])
+            }
             Self::PrependFirst(_) if !first => None,
             Self::Prepend(start) | Self::PrependFirst(start) => {
                 (!text.is_empty()).then(|| format!("{start}{text}"))

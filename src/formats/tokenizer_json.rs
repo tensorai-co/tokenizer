@@ -465,10 +465,18 @@ fn normalizer(value: &Value) -> Result<Normalizer, Problem> {
             "NFC" => Change::Nfc,
             "NFKC" => Change::Nfkc,
             "Prepend" => Change::Prepend(text(&step["prepend"])?.into()),
-            "Replace" => Change::Replace {
-                from: text(&step["pattern"]["String"])?.into(),
-                to: text(&step["content"])?.into(),
-            },
+            "Replace" => {
+                let to = step["content"].as_str();
+                let to = to.ok_or_else(|| unsupported("normalizer", step))?.into();
+                if let Some(pattern) = step["pattern"]["Regex"].as_str() {
+                    let from = regex_automata::meta::Regex::new(pattern);
+                    let from = from.map_err(|_| unsupported("normalizer", step))?;
+                    Change::ReplaceEach { from, to }
+                } else {
+                    let from = text(&step["pattern"]["String"])?.into();
+                    Change::Replace { from, to }
+                }
+            }
             // Some files have it with everything turned off.
             "BertNormalizer" => {
                 let settings = step.as_object().into_iter().flatten();
