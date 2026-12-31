@@ -114,6 +114,12 @@ impl Settings {
             }
         }
         eos.extend(named("eos_token"));
+        // Some models have more of them only here, by name. Others can be any text.
+        let texts = self.generation["stop_strings"]
+            .as_array()
+            .into_iter()
+            .flatten();
+        eos.extend(texts.filter_map(Value::as_str).filter_map(&id));
         let (mut bos, mut names) = (named("bos_token"), eos.is_empty());
         if self.config.is_null() {
             // Nothing says it, but these names are always used the same way.

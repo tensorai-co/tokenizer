@@ -131,6 +131,10 @@ fn all_end_tokens_are_found() {
         open(json!({"eos_token_id": [end, 7]})).special_tokens().eos,
         [end, 7]
     );
+    // Text that is not a token cannot be one of them.
+    let texts = json!({"eos_token_id": 7, "stop_strings": ["<|im_start|>", "no token"]});
+    let start = tokenizer.token_to_id("<|im_start|>").unwrap();
+    assert_eq!(open(texts).special_tokens().eos, [7, end, start]);
 }
 
 #[test]
