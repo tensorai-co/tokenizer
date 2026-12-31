@@ -1,7 +1,12 @@
 //! Tokens that are found in the text before anything else happens to it. Most of
 //! them are control tokens, such as `<|im_start|>`.
 
-use std::{borrow::Cow, collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    ops::Range,
+    sync::Arc,
+};
 
 use aho_corasick::{AhoCorasick, Input, MatchKind};
 
@@ -38,6 +43,7 @@ pub(crate) enum Piece {
 
 pub(crate) struct AddedTokens {
     ids: HashMap<String, u32>,
+    control: HashSet<u32>,
     before: Stage,
     after: Stage,
     /// The tokens of `after` as they are written, before the normalizer.
@@ -93,6 +99,11 @@ impl AddedTokens {
                 |token| normalize(token, marks),
             )?,
             marks,
+            control: tokens
+                .iter()
+                .filter(|token| token.control)
+                .map(|token| token.id)
+                .collect(),
             ids: tokens
                 .into_iter()
                 .map(|token| (token.content, token.id))
@@ -102,6 +113,10 @@ impl AddedTokens {
 
     pub fn id(&self, token: &str) -> Option<u32> {
         self.ids.get(token).copied()
+    }
+
+    pub fn is_control(&self, id: u32) -> bool {
+        self.control.contains(&id)
     }
 
     pub fn cut(&self, text: &str, control: bool) -> Vec<Piece> {

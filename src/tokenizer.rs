@@ -106,6 +106,12 @@ impl Tokenizer {
         self.0.decoder.bytes(id)
     }
 
+    /// Whether this is a control token, such as `<|im_end|>`. Ordinary text never has one, even if
+    /// it looks the same.
+    pub fn is_control(&self, id: u32) -> bool {
+        self.0.added_tokens.is_control(id)
+    }
+
     /// The tokens for the beginning and the end of a text.
     pub fn special_tokens(&self) -> &SpecialTokens {
         &self.0.special

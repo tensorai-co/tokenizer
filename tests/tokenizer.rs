@@ -17,6 +17,7 @@ fn finds_tokens() {
     assert_eq!(tokenizer.encode(" the").unwrap(), [the]);
     assert_eq!(tokenizer.token_bytes(the), Some(&b" the"[..]));
     assert_eq!(tokenizer.token_to_id("not one token"), None);
+    assert!(tokenizer.is_control(end) && !tokenizer.is_control(the));
     assert_eq!(tokenizer.token_bytes(tokenizer.vocab_size() as u32), None);
     assert!(
         tokenizer
