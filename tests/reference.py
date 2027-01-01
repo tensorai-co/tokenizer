@@ -247,6 +247,17 @@ def tiny():
     fallback = lambda model: model.update(byte_fallback=True)
     huggingface("unigram", unigram, turns, ["<s>", "</s>", "[INST]"], "[INST]", trainer, fallback)
 
+    # LLM-jp says the same with patterns.
+    patterns = Tokenizer(models.Unigram())
+    begin = normalizers.Replace(Regex(r"(?<!\n)^"), "▁")
+    patterns.normalizer = normalizers.Sequence([begin, normalizers.Replace(Regex(" "), "▁")])
+    unmark = decoders.Replace(Regex("▁"), " ")
+    first = decoders.Replace(Regex(r"(?<!\n)^ "), "")
+    steps = [decoders.ByteFallback(), unmark, decoders.Fuse(), first]
+    patterns.decoder = decoders.Sequence(steps)
+    names = ["<s>", "</s>", "[INST]"]
+    huggingface("patterns", patterns, turns, names, "[INST]", trainer, fallback)
+
     ranks()
     pair_of_files()
     sentences()

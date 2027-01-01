@@ -468,7 +468,11 @@ fn normalizer(value: &Value) -> Result<Normalizer, Problem> {
             "Replace" => {
                 let to = step["content"].as_str();
                 let to = to.ok_or_else(|| unsupported("normalizer", step))?.into();
-                if let Some(pattern) = step["pattern"]["Regex"].as_str() {
+                let pattern = step["pattern"]["Regex"].as_str();
+                // A line that no other line comes before: the beginning
+                if pattern == Some(r"(?<!\n)^") {
+                    Change::Prepend(to)
+                } else if let Some(pattern) = pattern {
                     let from = regex_automata::meta::Regex::new(pattern);
                     let from = from.map_err(|_| unsupported("normalizer", step))?;
                     Change::ReplaceEach { from, to }
@@ -623,10 +627,18 @@ fn prefix(value: &Value) -> Vec<u32> {
 fn decoder(value: &Value, style: Style) -> Result<bool, Problem> {
     let mut strip_start = false;
     for step in steps(value, "decoders") {
+        let pattern = step["pattern"]["Regex"].as_str();
         match (kind(step), style) {
             ("ByteLevel", Style::Bytes) => (),
             ("Replace", Style::Spaces)
-                if step["pattern"]["String"] == "▁" && step["content"] == " " => {}
+                if (step["pattern"]["String"] == "▁" || pattern == Some("▁"))
+                    && step["content"] == " " => {}
+            // The first space, in the same way as in the normalizer
+            ("Replace", Style::Spaces)
+                if pattern == Some(r"(?<!\n)^ ") && step["content"] == "" =>
+            {
+                strip_start = true;
+            }
             ("ByteFallback" | "Fuse", Style::Spaces) => (),
             ("Strip", Style::Spaces)
                 if step["content"] == " " && step["start"] == 1 && step["stop"] == 0 =>

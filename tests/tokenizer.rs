@@ -106,6 +106,7 @@ fn long_input_does_not_block() {
         "llama",
         "metaspace",
         "unigram",
+        "patterns",
         "kimi",
         "mistral",
         "sentencepiece",
