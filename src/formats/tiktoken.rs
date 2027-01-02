@@ -1,5 +1,5 @@
 //! `tiktoken.model`: one token in each line, as Base64. The file does not say how text is
-//! cut into words. Kimi has that in Python code, which this library does not run.
+//! cut into words. Kimi and Qwen4 have that in Python code, which this library does not run.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 
@@ -16,18 +16,27 @@ const KIMI: &str = concat!(
     r"|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
 );
 
+/// From `tokenization_qwen4.py`
+const QWEN: &str = concat!(
+    r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}",
+    r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+);
+
 pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> {
     let class = settings.config["auto_map"]["AutoTokenizer"][0]
         .as_str()
         .unwrap_or_default();
+    let is_qwen = settings.config["tokenizer_class"] == "Qwen4Tokenizer";
     // How many numbers are reserved for control tokens, after the ordinary ones
-    let reserved = if class.ends_with("tokenization_kimi.TikTokenTokenizer") {
-        256
+    let (reserved, pattern) = if is_qwen {
+        (276, QWEN)
+    } else if class.ends_with("tokenization_kimi.TikTokenTokenizer") {
+        (256, KIMI)
     } else if class.ends_with("tokenization_moonshot.TikTokenTokenizer") {
-        258 // Moonlight
+        (258, KIMI) // Moonlight
     } else {
         return Err(Problem::Unsupported(
-            "tiktoken.model from others than Kimi".into(),
+            "tiktoken.model from others than Kimi and Qwen".into(),
         ));
     };
     let mut tokens = Vec::new();
@@ -66,11 +75,12 @@ pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> 
     let added = added.into_iter().map(|(id, content, special)| AddedToken {
         id,
         special,
-        control: settings.is_control(&content, special),
+        // Qwen has no template in a file, which would tell this.
+        control: is_qwen || settings.is_control(&content, special),
         content,
         normalized: false,
         lstrip: false,
         rstrip: false,
     });
-    ranks::draft(&tokens, 0, KIMI, added.collect())
+    ranks::draft(&tokens, 0, pattern, added.collect())
 }

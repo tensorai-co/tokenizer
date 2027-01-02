@@ -108,6 +108,7 @@ fn long_input_does_not_block() {
         "unigram",
         "patterns",
         "kimi",
+        "qwen4",
         "mistral",
         "sentencepiece",
     ]) {
@@ -173,7 +174,7 @@ proptest! {
     #[test]
     fn nothing_is_lost(text in text()) {
         // These have no normalizer and a token for every byte.
-        for name in ["gpt2", "deepseek", "trinity", "cohere", "raon", "falcon", "kimi", "mistral"] {
+        for name in ["gpt2", "deepseek", "trinity", "cohere", "raon", "falcon", "kimi", "qwen4", "mistral"] {
             let tokenizer = open(name);
             let tokens = tokenizer.encode(&text).unwrap();
             prop_assert_eq!(tokenizer.decode(&tokens).unwrap(), &*text, "{}", name);
@@ -182,7 +183,7 @@ proptest! {
 
     #[test]
     fn escaped_text_is_plain_text(text in text()) {
-        for name in ["qwen", "deepseek", "phi", "llama", "metaspace", "gemma", "unigram", "kimi"] {
+        for name in ["qwen", "deepseek", "phi", "llama", "metaspace", "gemma", "unigram", "kimi", "qwen4"] {
             let tokenizer = open(name);
             // Users do not write these two, and `escape` removes them.
             let text = text.replace(['\u{FDD0}', '\u{FDD1}'], "");
