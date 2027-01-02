@@ -1,10 +1,14 @@
 //! `tiktoken.model`: one token in each line, as Base64. The file does not say how text is
-//! cut into words. Kimi and Qwen4 have that in Python code, which this library does not run.
+//! cut into words. Kimi, Qwen4 and Hunyuan have that in Python code, which this library does
+//! not run.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 use super::{Draft, Problem, check_id, ranks, settings::Settings};
-use crate::added_tokens::AddedToken;
+use crate::{
+    added_tokens::AddedToken,
+    normalizer::{Change, Normalizer},
+};
 
 /// From `tokenization_kimi.py`
 const KIMI: &str = concat!(
@@ -21,6 +25,62 @@ const QWEN: &str = concat!(
     r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}",
     r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
 );
+
+/// From `tokenization_hy.py`
+const HUNYUAN: &str = concat!(
+    r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}",
+    r"| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+);
+
+/// Hunyuan's control tokens, which come right after the ordinary ones
+const HUNYUAN_CONTROL: [&str; 5] = [
+    "<|endoftext|>",
+    "<|startoftext|>",
+    "<|bos|>",
+    "<|eos|>",
+    "<|pad|>",
+];
+
+/// `hy.tiktoken`, where the names of the control tokens are also only in the code
+pub(super) fn read_hunyuan(bytes: &[u8]) -> Result<Draft, Problem> {
+    let tokens = lines(bytes)?;
+    let extra = (0..205).map(|number| format!("<|extra_{number}|>"));
+    let names = HUNYUAN_CONTROL.map(String::from).into_iter().chain(extra);
+    let added = (check_id(tokens.len() as u32)?..).zip(names);
+    let added = added.map(|(id, content)| AddedToken {
+        id,
+        special: true,
+        control: true,
+        content,
+        normalized: false,
+        lstrip: false,
+        rstrip: false,
+    });
+    let mut draft = ranks::draft(&tokens, 0, HUNYUAN, added.collect())?;
+    draft.normalizer = Normalizer::new(vec![Change::Nfc]);
+    Ok(draft)
+}
+
+/// The ordinary tokens
+fn lines(bytes: &[u8]) -> Result<Vec<Vec<u8>>, Problem> {
+    let mut tokens = Vec::new();
+    for line in bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        let wrong = || Problem::Invalid(format!("line {} is damaged", tokens.len() + 1));
+        let space = line
+            .iter()
+            .position(|byte| *byte == b' ')
+            .ok_or_else(wrong)?;
+        let rank = std::str::from_utf8(line[space..].trim_ascii()).ok();
+        if rank.and_then(|rank| rank.parse().ok()) != Some(tokens.len()) {
+            return Err(wrong());
+        }
+        tokens.push(STANDARD.decode(&line[..space]).map_err(|_| wrong())?);
+    }
+    Ok(tokens)
+}
 
 pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> {
     let class = settings.config["auto_map"]["AutoTokenizer"][0]
@@ -39,22 +99,7 @@ pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> 
             "tiktoken.model from others than Kimi and Qwen".into(),
         ));
     };
-    let mut tokens = Vec::new();
-    for line in bytes
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-    {
-        let wrong = || Problem::Invalid(format!("line {} is damaged", tokens.len() + 1));
-        let space = line
-            .iter()
-            .position(|byte| *byte == b' ')
-            .ok_or_else(wrong)?;
-        let rank = std::str::from_utf8(line[space..].trim_ascii()).ok();
-        if rank.and_then(|rank| rank.parse().ok()) != Some(tokens.len()) {
-            return Err(wrong());
-        }
-        tokens.push(STANDARD.decode(&line[..space]).map_err(|_| wrong())?);
-    }
+    let tokens = lines(bytes)?;
     let count = check_id(tokens.len() as u32)?;
     let mut added: Vec<_> = (count..count + reserved)
         .map(|id| (id, format!("<|reserved_token_{id}|>"), true))

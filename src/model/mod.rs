@@ -4,7 +4,7 @@ mod bpe;
 mod unigram;
 mod vocab;
 
-pub(crate) use bpe::{Alphabet, Bpe, NONE, Unknown};
+pub(crate) use bpe::{Alphabet, Bpe, Letters, NONE, Unknown};
 pub(crate) use unigram::Unigram;
 pub(crate) use vocab::Vocab;
 

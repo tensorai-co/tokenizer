@@ -124,6 +124,7 @@ first one in this table is used.
 | `tokenizer.json` | Hugging Face | nearly all models |
 | `tekken.json` | Mistral | Mistral |
 | `tiktoken.model` | OpenAI's `tiktoken` | Kimi, Moonlight, Qwen4 |
+| `hy.tiktoken` | OpenAI's `tiktoken` | Hunyuan A13B |
 | `tokenizer.model` | SentencePiece | models of the first Llama's time, and some new ones |
 | `tokenizer.jsonl` | Preferred Networks | PLaMo |
 | `vocab.json` and `merges.txt` | GPT-2 | older models |

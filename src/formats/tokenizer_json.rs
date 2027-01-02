@@ -19,7 +19,7 @@ use super::{
 use crate::{
     added_tokens::AddedToken,
     decoder::Decoder,
-    model::{Alphabet, Bpe, Model, NONE, Unigram, Unknown, Vocab},
+    model::{Alphabet, Bpe, Letters, Model, NONE, Unigram, Unknown, Vocab},
     normalizer::{Change, Normalizer},
     pre_tokenizer::{Behavior, Cut, GPT2, Pattern, PreTokenizer, Spaces, Start},
 };
@@ -317,6 +317,7 @@ fn bpe(
         Style::Spaces => Alphabet::Chars {
             bytes: fallback.then(|| byte_tokens(&vocab)),
             unknown,
+            letters: Letters::default(),
         },
     };
     let mut joins = Vec::with_capacity(model.merges.len());

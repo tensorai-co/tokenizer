@@ -5,7 +5,7 @@ mod common;
 use common::open;
 
 /// The tokens for roles in the small tokenizers, for each way of writing them
-const CONTROL: [(&str, &[&str]); 7] = [
+const CONTROL: [(&str, &[&str]); 8] = [
     ("qwen", &["<|im_start|>", "<|im_end|>", "<think>"]),
     // Not marked as special, only found in the template
     (
@@ -16,6 +16,10 @@ const CONTROL: [(&str, &[&str]); 7] = [
     ("llama", &["<s>", "</s>", "[INST]"]),
     ("mistral", &["<s>", "</s>", "[INST]"]),
     ("kimi", &["[BOS]", "<|im_end|>", "<|im_user|>"]),
+    (
+        "hunyuan",
+        &["<|startoftext|>", "<|eos|>", "<|extra_0|>", "<|extra_204|>"],
+    ),
     ("qwen4", &["<|endoftext|>", "<|im_start|>", "<|im_end|>"]),
 ];
 

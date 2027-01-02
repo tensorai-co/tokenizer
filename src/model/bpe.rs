@@ -44,7 +44,35 @@ pub(crate) enum Alphabet {
     Chars {
         bytes: Option<Box<[u32; 256]>>,
         unknown: Option<Unknown>,
+        letters: Letters,
     },
+}
+
+/// Characters that have no token, but that are in a longer one. In SentencePiece, they can be
+/// joined like all others. Until then, each has a number that is not a token.
+#[derive(Default)]
+pub(crate) struct Letters(Vocab);
+
+impl Letters {
+    pub fn new<'a>(vocab: &Vocab, tokens: impl Iterator<Item = &'a str>) -> Self {
+        let mut letters = Vocab::default();
+        for char in tokens.flat_map(|token| chars(token.as_bytes())) {
+            if vocab.get(char).is_none() && letters.get(char).is_none() {
+                letters.insert(char, NONE - 1 - letters.len() as u32);
+            }
+        }
+        Self(letters)
+    }
+
+    pub fn get(&self, char: &[u8]) -> Option<u32> {
+        self.0.get(char)
+    }
+
+    /// The character with this number
+    fn char(&self, id: u32) -> Option<&[u8]> {
+        let entry = (NONE - 1).checked_sub(id)? as usize;
+        (entry < self.0.len()).then(|| self.0.token(entry))
+    }
 }
 
 /// The token for everything that has no token
@@ -139,6 +167,7 @@ impl Bpe {
         } else {
             self.join_long(scratch);
         }
+        self.alphabet.finish(&mut scratch.parts);
         if let Some(entry) = entry {
             let itself = scratch.parts == [self.vocab.id(entry)];
             self.itself[entry].store(if itself { 1 } else { 2 }, Ordering::Relaxed);
@@ -251,9 +280,13 @@ impl Alphabet {
                     }
                 }
             }
-            Self::Chars { bytes, unknown } => {
+            Self::Chars {
+                bytes,
+                unknown,
+                letters,
+            } => {
                 for char in chars(word) {
-                    if let Some(id) = vocab.get(char) {
+                    if let Some(id) = vocab.get(char).or_else(|| letters.get(char)) {
                         parts.extend(missing.take());
                         parts.push(id);
                     } else if let Some(ids) = bytes.as_ref().and_then(|ids| byte_ids(ids, char)) {
@@ -262,6 +295,40 @@ impl Alphabet {
                         unknown.add(&mut missing, parts);
                     }
                 }
+            }
+        }
+        parts.extend(missing);
+    }
+
+    /// Writes the letters that were not joined like all other characters without a token.
+    fn finish(&self, parts: &mut Vec<u32>) {
+        let Self::Chars {
+            bytes,
+            unknown,
+            letters,
+        } = self
+        else {
+            return;
+        };
+        if !parts.iter().any(|id| letters.char(*id).is_some()) {
+            return;
+        }
+        let mut missing = None;
+        for id in std::mem::take(parts) {
+            let Some(char) = letters.char(id) else {
+                match unknown {
+                    Some(unknown) if unknown.id == id => unknown.add(&mut missing, parts),
+                    _ => {
+                        parts.extend(missing.take());
+                        parts.push(id);
+                    }
+                }
+                continue;
+            };
+            if let Some(ids) = bytes.as_ref().and_then(|ids| byte_ids(ids, char)) {
+                parts.extend(ids);
+            } else if let Some(unknown) = unknown {
+                unknown.add(&mut missing, parts);
             }
         }
         parts.extend(missing);

@@ -27,10 +27,11 @@ use crate::{
 use settings::Settings;
 
 /// The files that this library can read. If a folder has several, the first one counts.
-pub(crate) const NAMES: [&str; 6] = [
+pub(crate) const NAMES: [&str; 7] = [
     "tokenizer.json",
     "tekken.json",
     "tiktoken.model",
+    "hy.tiktoken",
     "tokenizer.model",
     "tokenizer.jsonl",
     "vocab.json",
@@ -76,6 +77,7 @@ pub(crate) fn open(path: &Path) -> Result<Parts> {
         "tekken.json" => tekken::read(&bytes, &settings),
         "vocab.json" => vocab_json::read(&bytes, &read(&folder.join("merges.txt"))?, &settings),
         "tiktoken.model" => tiktoken::read(&bytes, &settings),
+        "hy.tiktoken" => tiktoken::read_hunyuan(&bytes),
         _ if name.ends_with(".jsonl") => plamo::read(&bytes, &settings),
         _ if name.ends_with(".json") => tokenizer_json::read(&bytes, &settings),
         _ if name.ends_with(".model") => sentencepiece::read(&bytes, &settings),

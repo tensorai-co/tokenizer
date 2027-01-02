@@ -27,7 +27,7 @@ fn says_what_is_missing() {
     assert!(
         error
             .to_string()
-            .contains("tokenizer.json, tekken.json, tiktoken.model")
+            .contains("tokenizer.json, tekken.json, tiktoken.model, hy.tiktoken")
     );
     assert!(matches!(
         Tokenizer::open("does/not/exist.json"),
@@ -89,6 +89,7 @@ fn cut_files_never_crash() {
         ("qwen", "tokenizer.json"),
         ("mistral", "tekken.json"),
         ("kimi", "tiktoken.model"),
+        ("hunyuan", "hy.tiktoken"),
         ("sentencepiece", "tokenizer.model"),
     ] {
         let whole = fs::read(folder(name).join(file)).unwrap();

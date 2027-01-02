@@ -14,6 +14,8 @@ import random
 import re
 import shutil
 import sys
+import unicodedata
+from functools import partial
 from pathlib import Path
 
 import sentencepiece
@@ -42,6 +44,10 @@ KIMI = (
 QWEN4 = (
     r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}"
     r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"
+)
+HUNYUAN = (
+    r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}"
+    r"| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"
 )
 DEEPSEEK = [
     r"\p{N}{1,3}",
@@ -269,7 +275,7 @@ def tiny():
 
 
 def ranks():
-    """The formats of Kimi and Mistral, compared with tiktoken"""
+    """The formats of Kimi, Hunyuan and Mistral, compared with tiktoken"""
     tokenizer = byte_level([QWEN2])
     alphabet = cuts.ByteLevel.alphabet()
     trainer = trainers.BpeTrainer(vocab_size=420, initial_alphabet=alphabet, show_progress=False)
@@ -281,14 +287,14 @@ def ranks():
     ranked = {token: rank for rank, token in enumerate(tokens)}
     text = [base64.b64encode(token).decode() for token in tokens]
 
-    def result(pattern, control, first):
+    def result(pattern, control, first, change=lambda text: text):
         count = len(ranked) if first == 0 else 0
         special = {name: count + index for index, name in control.items()}
         encoding = tiktoken.Encoding(
             "tiny", pat_str=pattern, mergeable_ranks={token: rank + first for token, rank in ranked.items()},
             special_tokens=special,
         )
-        result = expected(lambda text: encoding.encode(text, allowed_special="all"), special)
+        result = expected(lambda text: encoding.encode(change(text), allowed_special="all"), special)
         hidden = set(special.values())
         for ids in [ids for _, ids in result["texts"] + result["prompts"]]:
             visible = [id for id in ids if id not in hidden]
@@ -318,6 +324,10 @@ def ranks():
     }
     files = {"tiktoken.model": lines, "tokenizer_config.json": config}
     write("qwen4", files, result(QWEN4, control, 0))
+
+    control = {0: "<|endoftext|>", 1: "<|startoftext|>", 3: "<|eos|>", 5: "<|extra_0|>"}
+    files = {"hy.tiktoken": lines, "tokenizer_config.json": {"eos_token": "<|eos|>"}}
+    write("hunyuan", files, result(HUNYUAN, control, 0, partial(unicodedata.normalize, "NFC")))
 
     control = {0: "<unk>", 1: "<s>", 2: "</s>", 3: "[INST]"}
     file = {
@@ -352,25 +362,52 @@ def pair_of_files():
     write("pair", {"vocab.json": file["vocab"], "merges.txt": merges, "tokenizer_config.json": config}, result)
 
 
+def without_letters(model):
+    """The same file without the tokens that are only one letter, as in openPangu"""
+    kept, at = b"", 0
+    while at < len(model):
+        start, sizes = at, []
+        for _ in range(2):  # the field, and how long it is
+            sizes.append(0)
+            for shift in range(0, 64, 7):
+                at += 1
+                sizes[-1] |= (model[at - 1] & 127) << shift
+                if model[at - 1] < 128:
+                    break
+        assert sizes[0] & 7 == 2
+        at += sizes[1]
+        part = model[start:at]
+        # A token starts with its text.
+        is_letter = sizes[0] == 10 and part[2:4] == b"\n\x01" and part[4:5].isalpha()
+        kept += b"" if is_letter else part
+    return kept
+
+
 def sentences():
     """`tokenizer.model`, compared with SentencePiece"""
     for name, settings in {
         "sentencepiece": {},
         "sentencepiece_start": {"user_defined_symbols": ["the dog", "Hello"]},
         "sentencepiece_words": {"add_dummy_prefix": False, "user_defined_symbols": ["the dog", "▁▁", "\n", "[", "[\"", "<"]},
+        "sentencepiece_letters": {},
+        "sentencepiece_unknown": {"byte_fallback": False, "vocab_size": 300},
     }.items():
         model = io.BytesIO()
+        settings = {"vocab_size": 560, "byte_fallback": True} | settings
         sentencepiece.SentencePieceTrainer.train(
             sentence_iterator=iter(LEARN.splitlines()), model_writer=model, model_type="bpe",
-            vocab_size=560, byte_fallback=True, normalization_rule_name="identity",
-            remove_extra_whitespaces=False, character_coverage=0.98, minloglevel=2, **settings,
+            normalization_rule_name="identity", remove_extra_whitespaces=False,
+            character_coverage=0.98, minloglevel=2, **settings,
         )
         model = model.getvalue()
+        if name.endswith(("_letters", "_unknown")):
+            model = without_letters(model)
         processor = sentencepiece.SentencePieceProcessor(model_proto=model)
         texts = [text for text in TEXTS if "<s>" not in text]
         result = {
             "texts": [[text, processor.encode(text)] for text in texts],
-            "decoded": [[ids, processor.decode(ids)] for ids in map(processor.encode, texts)],
+            # It writes ` ⁇ ` for an unknown token.
+            "decoded": [[ids, processor.decode(ids)] for ids in map(processor.encode, texts) if 0 not in ids],
         }
         write(name, {"tokenizer.model": model}, result)
 

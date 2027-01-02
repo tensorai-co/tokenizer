@@ -9,7 +9,7 @@ use super::{
 use crate::{
     added_tokens::AddedToken,
     decoder::Decoder,
-    model::{Alphabet, Bpe, Model, Unknown, Vocab},
+    model::{Alphabet, Bpe, Letters, Model, Unknown, Vocab},
     normalizer::{Change, Normalizer},
     pre_tokenizer::PreTokenizer,
 };
@@ -129,9 +129,16 @@ pub(super) fn read(bytes: &[u8], settings: &Settings) -> Result<Draft, Problem> 
         last = piece.score;
         (rank, piece.text.as_bytes())
     });
-    let joins = ranks::joins(&vocab, ranked);
+    let normal = pieces.iter().filter(|piece| piece.kind == NORMAL);
+    let letters = Letters::new(&vocab, normal.map(|piece| piece.text));
+    let find = |token: &[u8]| vocab.get(token).or_else(|| letters.get(token));
+    let joins = ranks::joins(find, ranked);
     let bytes = (byte_vocab.len() > 0).then(|| byte_tokens(&byte_vocab));
-    let alphabet = Alphabet::Chars { bytes, unknown };
+    let alphabet = Alphabet::Chars {
+        bytes,
+        unknown,
+        letters,
+    };
     let mut changes = vec![Change::Replace {
         from: " ".into(),
         to: "▁".into(),

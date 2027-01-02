@@ -33,7 +33,7 @@ pub(super) fn draft(
         return Err(Problem::Invalid("not every byte has a token".into()));
     }
     let ranked = (0..).zip(tokens.iter().map(Vec::as_slice));
-    let joins = joins(&vocab, ranked);
+    let joins = joins(|token| vocab.get(token), ranked);
     let at = Pattern::regex(pattern);
     let at = at.map_err(|error| Problem::Unsupported(format!("the pattern {pattern}: {error}")))?;
     let cut = Cut {
@@ -61,13 +61,16 @@ pub(super) fn draft(
 type Join = ((u32, u32), (u32, u32));
 
 /// Every way to build each token from two others
-pub(super) fn joins<'a>(vocab: &Vocab, tokens: impl Iterator<Item = (u32, &'a [u8])>) -> Vec<Join> {
+pub(super) fn joins<'a>(
+    find: impl Fn(&[u8]) -> Option<u32>,
+    tokens: impl Iterator<Item = (u32, &'a [u8])>,
+) -> Vec<Join> {
     let mut joins = Vec::new();
     for (rank, token) in tokens {
-        let Some(id) = vocab.get(token) else { continue };
+        let Some(id) = find(token) else { continue };
         for middle in 1..token.len() {
             let (left, right) = token.split_at(middle);
-            if let (Some(left), Some(right)) = (vocab.get(left), vocab.get(right)) {
+            if let (Some(left), Some(right)) = (find(left), find(right)) {
                 joins.push(((left, right), (rank, id)));
             }
         }

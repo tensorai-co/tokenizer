@@ -109,6 +109,7 @@ fn long_input_does_not_block() {
         "patterns",
         "kimi",
         "qwen4",
+        "hunyuan",
         "mistral",
         "sentencepiece",
     ]) {
@@ -183,7 +184,7 @@ proptest! {
 
     #[test]
     fn escaped_text_is_plain_text(text in text()) {
-        for name in ["qwen", "deepseek", "phi", "llama", "metaspace", "gemma", "unigram", "kimi", "qwen4"] {
+        for name in ["qwen", "deepseek", "phi", "llama", "metaspace", "gemma", "unigram", "kimi", "qwen4", "hunyuan"] {
             let tokenizer = open(name);
             // Users do not write these two, and `escape` removes them.
             let text = text.replace(['\u{FDD0}', '\u{FDD1}'], "");
